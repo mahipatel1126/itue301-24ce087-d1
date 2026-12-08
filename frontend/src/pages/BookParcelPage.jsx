@@ -5,9 +5,19 @@ import { useAuth } from '../context/AuthContext';
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 export default function BookParcelPage() {
+  const { customer, token, logout } = useAuth();
+  const navigate = useNavigate();
+
   const [hubs, setHubs] = useState([]);
   const [hubsLoading, setHubsLoading] = useState(true);
+
+  const [senderName, setSenderName] = useState(customer?.name || '');
+  const [senderPhone, setSenderPhone] = useState(customer?.phone || '');
+  const [receiverName, setReceiverName] = useState('');
+  const [receiverPhone, setReceiverPhone] = useState('');
+
   const [originHubId, setOriginHubId] = useState('');
+  const [destinationHubId, setDestinationHubId] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
   const [weightKg, setWeightKg] = useState('1');
   const [serviceType, setServiceType] = useState('standard');
@@ -15,9 +25,6 @@ export default function BookParcelPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [bookedParcel, setBookedParcel] = useState(null);
-
-  const { token, logout } = useAuth();
-  const navigate = useNavigate();
 
   useEffect(() => {
     let active = true;
@@ -33,9 +40,15 @@ export default function BookParcelPage() {
         if (active) {
           const list = json.data || [];
           setHubs(list);
-          const firstOperational = list.find((h) => h.isOperational) || list[0];
-          if (firstOperational) {
-            setOriginHubId(firstOperational._id);
+          const operationalHubs = list.filter((h) => h.isOperational);
+          if (operationalHubs.length > 0) {
+            setOriginHubId(operationalHubs[0]._id);
+            if (operationalHubs.length > 1) {
+              setDestinationHubId(operationalHubs[1]._id);
+              setDestinationCity(operationalHubs[1].city);
+            }
+          } else if (list.length > 0) {
+            setOriginHubId(list[0]._id);
           }
         }
       } catch (err) {
@@ -62,12 +75,43 @@ export default function BookParcelPage() {
       ? Math.round((50 + 20 * numericWeight) * (serviceType === 'express' ? 1.5 : 1))
       : 0;
 
+  const handleDestinationHubChange = (hubId) => {
+    setDestinationHubId(hubId);
+    const matchedHub = hubs.find((h) => h._id === hubId);
+    if (matchedHub) {
+      setDestinationCity(matchedHub.city);
+    }
+  };
+
+  const validateForm = () => {
+    if (!senderName.trim()) return 'Sender name is required.';
+    if (!/^\d{10}$/.test(senderPhone.trim())) return 'Sender phone must be a valid 10-digit number.';
+    if (!receiverName.trim()) return 'Receiver name is required.';
+    if (!/^\d{10}$/.test(receiverPhone.trim())) return 'Receiver phone must be a valid 10-digit number.';
+    if (!originHubId) return 'Please select a source hub.';
+    const selectedOrigin = hubs.find((h) => h._id === originHubId);
+    if (selectedOrigin && !selectedOrigin.isOperational) {
+      return 'Selected source hub is currently not operational. Please choose an operational hub.';
+    }
+    if (!destinationCity.trim()) return 'Destination city is required.';
+    if (!Number.isFinite(numericWeight) || numericWeight < 0.1 || numericWeight > 30) {
+      return 'Parcel weight must be between 0.1 kg and 30 kg.';
+    }
+    return '';
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setBookedParcel(null);
-    setSubmitting(true);
 
+    const validationError = validateForm();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const res = await fetch(`${API_URL}/api/v1/parcels`, {
         method: 'POST',
@@ -77,7 +121,12 @@ export default function BookParcelPage() {
         },
         body: JSON.stringify({
           originHubId,
+          destinationHubId: destinationHubId || undefined,
           destinationCity: destinationCity.trim(),
+          senderName: senderName.trim(),
+          senderPhone: senderPhone.trim(),
+          receiverName: receiverName.trim(),
+          receiverPhone: receiverPhone.trim(),
           weightKg: Number(weightKg),
           serviceType,
         }),
@@ -95,7 +144,8 @@ export default function BookParcelPage() {
       }
 
       setBookedParcel(data.data);
-      setDestinationCity('');
+      setReceiverName('');
+      setReceiverPhone('');
       setWeightKg('1');
       setServiceType('standard');
     } catch (err) {
@@ -109,41 +159,126 @@ export default function BookParcelPage() {
     <section className="page-container narrow">
       <div className="page-header">
         <h1>Book a Parcel</h1>
-        <p className="muted">Enter shipment details to compute shipping charges and generate a tracking ID.</p>
+        <p className="muted">
+          Enter sender and receiver details, select hubs, and review live charges before booking.
+        </p>
       </div>
 
       <div className="card">
         {error && <div className="alert alert-error">{error}</div>}
 
         {bookedParcel && (
-          <div className="alert alert-success">
-            <strong>Parcel booked successfully!</strong> Tracking ID:{' '}
-            <span className="mono-highlight">{bookedParcel.trackingId}</span> (Charge: ₹
-            {bookedParcel.charge})
+          <div className="alert alert-success confirmation-card">
+            <strong>Parcel booked successfully!</strong>
+            <div className="confirmation-grid">
+              <span>
+                Tracking ID: <strong className="mono-highlight">{bookedParcel.trackingId}</strong>
+              </span>
+              <span>Status: {bookedParcel.status}</span>
+              <span>Destination: {bookedParcel.destinationCity}</span>
+              <span>Final Charge: ₹{bookedParcel.charge}</span>
+            </div>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="form-stack">
-          <div className="form-field">
-            <label htmlFor="originHub">Origin Hub</label>
-            {hubsLoading ? (
-              <p className="muted">Loading hubs...</p>
-            ) : (
-              <select
-                id="originHub"
-                value={originHubId}
-                onChange={(e) => setOriginHubId(e.target.value)}
+        <form onSubmit={handleSubmit} className="form-stack" noValidate>
+          <div className="form-section-title">Sender Details</div>
+          <div className="form-row">
+            <div className="form-field">
+              <label htmlFor="senderName">Sender Name</label>
+              <input
+                id="senderName"
+                type="text"
+                value={senderName}
+                onChange={(e) => setSenderName(e.target.value)}
+                placeholder="e.g. Mahi Patel"
                 required
-              >
-                <option value="">-- Select an origin hub --</option>
-                {hubs.map((hub) => (
-                  <option key={hub._id} value={hub._id}>
-                    {hub.name} — {hub.city} ({hub.pincode}){' '}
-                    {hub.isOperational ? '' : '[Not Operational]'}
-                  </option>
-                ))}
-              </select>
-            )}
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="senderPhone">Sender Phone</label>
+              <input
+                id="senderPhone"
+                type="tel"
+                value={senderPhone}
+                onChange={(e) => setSenderPhone(e.target.value)}
+                placeholder="10-digit mobile number"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="form-section-title">Receiver Details</div>
+          <div className="form-row">
+            <div className="form-field">
+              <label htmlFor="receiverName">Receiver Name</label>
+              <input
+                id="receiverName"
+                type="text"
+                value={receiverName}
+                onChange={(e) => setReceiverName(e.target.value)}
+                placeholder="e.g. Aarav Mehta"
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="receiverPhone">Receiver Phone</label>
+              <input
+                id="receiverPhone"
+                type="tel"
+                value={receiverPhone}
+                onChange={(e) => setReceiverPhone(e.target.value)}
+                placeholder="10-digit mobile number"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="form-section-title">Route &amp; Package Details</div>
+          <div className="form-row">
+            <div className="form-field">
+              <label htmlFor="originHub">Source Hub</label>
+              {hubsLoading ? (
+                <p className="muted">Loading hubs...</p>
+              ) : (
+                <select
+                  id="originHub"
+                  value={originHubId}
+                  onChange={(e) => setOriginHubId(e.target.value)}
+                  required
+                >
+                  <option value="">-- Select source hub --</option>
+                  {hubs.map((hub) => (
+                    <option key={hub._id} value={hub._id}>
+                      {hub.name} — {hub.city} ({hub.pincode}){' '}
+                      {hub.isOperational ? '' : '[Not Operational]'}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="destinationHub">Destination Hub (optional)</label>
+              {hubsLoading ? (
+                <p className="muted">Loading hubs...</p>
+              ) : (
+                <select
+                  id="destinationHub"
+                  value={destinationHubId}
+                  onChange={(e) => handleDestinationHubChange(e.target.value)}
+                >
+                  <option value="">-- Custom destination city --</option>
+                  {hubs.map((hub) => (
+                    <option key={hub._id} value={hub._id}>
+                      {hub.name} — {hub.city} ({hub.pincode})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
 
           <div className="form-field">
@@ -174,7 +309,7 @@ export default function BookParcelPage() {
             </div>
 
             <div className="form-field">
-              <label htmlFor="serviceType">Service Type</label>
+              <label htmlFor="serviceType">Delivery Type</label>
               <select
                 id="serviceType"
                 value={serviceType}

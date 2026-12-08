@@ -112,7 +112,7 @@ export default function MyParcelsPage() {
       <div className="page-header-row">
         <div>
           <h1>My Parcels</h1>
-          <p className="muted">Track your shipments and manage booked parcels.</p>
+          <p className="muted">Track your shipments, view progression stages, and manage booked parcels.</p>
         </div>
 
         <div className="filter-box">
@@ -154,6 +154,10 @@ export default function MyParcelsPage() {
               serviceType={parcel.serviceType}
               status={parcel.status}
               charge={parcel.charge}
+              createdAt={parcel.createdAt}
+              originHub={parcel.originHubId}
+              destinationHub={parcel.destinationHubId}
+              receiverName={parcel.receiverName}
               onCancel={handleCancel}
             />
           ))}

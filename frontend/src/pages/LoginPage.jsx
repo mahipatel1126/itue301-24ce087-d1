@@ -21,6 +21,24 @@ export default function LoginPage() {
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+
+    if (mode === 'register' && !name.trim()) {
+      setError('Full name is required.');
+      return;
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!password || password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (mode === 'register' && phone.trim() && !/^\d{10}$/.test(phone.trim())) {
+      setError('Phone number must be 10 digits.');
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -113,7 +131,7 @@ export default function LoginPage() {
         {error && <div className="alert alert-error">{error}</div>}
         {successMsg && <div className="alert alert-success">{successMsg}</div>}
 
-        <form onSubmit={handleSubmit} className="form-stack">
+        <form onSubmit={handleSubmit} className="form-stack" noValidate>
           {mode === 'register' && (
             <>
               <div className="form-field">
@@ -173,6 +191,34 @@ export default function LoginPage() {
               : 'Create Account'}
           </button>
         </form>
+
+        {mode === 'login' && (
+          <div className="demo-box">
+            <span className="demo-title">Demo Accounts (Password@123):</span>
+            <div className="demo-actions">
+              <button
+                type="button"
+                className="btn-outline btn-sm"
+                onClick={() => {
+                  setEmail('demo@swiftparcel.in');
+                  setPassword('Password@123');
+                }}
+              >
+                Fill Customer
+              </button>
+              <button
+                type="button"
+                className="btn-outline btn-sm"
+                onClick={() => {
+                  setEmail('agent@swiftparcel.in');
+                  setPassword('Password@123');
+                }}
+              >
+                Fill Agent
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </section>
   );

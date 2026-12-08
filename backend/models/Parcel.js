@@ -18,9 +18,29 @@ const parcelSchema = new mongoose.Schema(
       ref: 'Hub',
       required: [true, 'Origin hub ID is required'],
     },
+    destinationHubId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Hub',
+    },
     destinationCity: {
       type: String,
       required: [true, 'Destination city is required'],
+      trim: true,
+    },
+    senderName: {
+      type: String,
+      trim: true,
+    },
+    senderPhone: {
+      type: String,
+      trim: true,
+    },
+    receiverName: {
+      type: String,
+      trim: true,
+    },
+    receiverPhone: {
+      type: String,
       trim: true,
     },
     weightKg: {

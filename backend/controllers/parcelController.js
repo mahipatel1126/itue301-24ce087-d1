@@ -24,7 +24,17 @@ const generateTrackingId = () => {
  */
 const bookParcel = async (req, res, next) => {
   try {
-    const { originHubId, destinationCity, weightKg, serviceType } = req.body;
+    const {
+      originHubId,
+      destinationHubId,
+      destinationCity,
+      weightKg,
+      serviceType,
+      senderName,
+      senderPhone,
+      receiverName,
+      receiverPhone,
+    } = req.body;
 
     if (!originHubId) {
       return res.status(400).json({
@@ -48,6 +58,19 @@ const bookParcel = async (req, res, next) => {
       });
     }
 
+    let destinationHub = null;
+    if (destinationHubId) {
+      destinationHub = await Hub.findById(destinationHubId);
+      if (!destinationHub) {
+        return res.status(400).json({
+          success: false,
+          message: 'Destination hub does not exist',
+        });
+      }
+    }
+
+    const customer = await Customer.findById(req.user.id).select('name email phone').lean();
+
     const charge = calculateCharge(weightKg, serviceType);
     const trackingId = generateTrackingId();
 
@@ -55,14 +78,22 @@ const bookParcel = async (req, res, next) => {
       trackingId,
       customerId: req.user.id,
       originHubId: hub._id,
+      destinationHubId: destinationHub ? destinationHub._id : undefined,
       destinationCity: destinationCity.trim(),
+      senderName: senderName?.trim() || customer?.name || '',
+      senderPhone: senderPhone?.trim() || customer?.phone || '',
+      receiverName: receiverName?.trim() || '',
+      receiverPhone: receiverPhone?.trim() || '',
       weightKg,
       serviceType,
       charge,
       status: 'booked',
     });
 
-    const customer = await Customer.findById(req.user.id).select('email').lean();
+    await parcel.populate([
+      { path: 'originHubId', select: 'name city' },
+      { path: 'destinationHubId', select: 'name city' },
+    ]);
 
     // Emit event asynchronously; API returns 201 without awaiting notification
     parcelEvents.emit('parcel-booked', {
@@ -81,6 +112,27 @@ const bookParcel = async (req, res, next) => {
 };
 
 /**
+ * GET /api/v1/parcels
+ * Agent-only endpoint returning all parcels with sender, receiver, and hub details.
+ */
+const getAllParcels = async (req, res, next) => {
+  try {
+    const parcels = await Parcel.find()
+      .sort({ createdAt: -1 })
+      .populate('customerId', 'name email phone')
+      .populate('originHubId', 'name city pincode')
+      .populate('destinationHubId', 'name city pincode');
+
+    return res.status(200).json({
+      success: true,
+      data: parcels,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
  * GET /api/v1/parcels/my
  * Customer-only endpoint returning the logged-in customer's parcels sorted newest first.
  */
@@ -88,7 +140,8 @@ const getMyParcels = async (req, res, next) => {
   try {
     const parcels = await Parcel.find({ customerId: req.user.id })
       .sort({ createdAt: -1 })
-      .populate('originHubId', 'name city');
+      .populate('originHubId', 'name city')
+      .populate('destinationHubId', 'name city');
 
     return res.status(200).json({
       success: true,
@@ -129,7 +182,10 @@ const cancelParcel = async (req, res, next) => {
 
     parcel.status = 'cancelled';
     await parcel.save();
-    await parcel.populate('originHubId', 'name city');
+    await parcel.populate([
+      { path: 'originHubId', select: 'name city' },
+      { path: 'destinationHubId', select: 'name city' },
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -168,6 +224,11 @@ const updateParcelStatus = async (req, res, next) => {
 
     parcel.status = nextStatus;
     await parcel.save();
+    await parcel.populate([
+      { path: 'customerId', select: 'name email phone' },
+      { path: 'originHubId', select: 'name city pincode' },
+      { path: 'destinationHubId', select: 'name city pincode' },
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -178,4 +239,4 @@ const updateParcelStatus = async (req, res, next) => {
   }
 };
 
-module.exports = { bookParcel, getMyParcels, cancelParcel, updateParcelStatus };
+module.exports = { bookParcel, getAllParcels, getMyParcels, cancelParcel, updateParcelStatus };

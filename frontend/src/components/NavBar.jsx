@@ -27,7 +27,7 @@ export default function NavBar() {
               Login
             </Link>
           )}
-          {token && (
+          {token && role !== 'agent' && (
             <>
               <Link to="/book" className={isActive('/book')}>
                 Book Parcel
@@ -35,12 +35,12 @@ export default function NavBar() {
               <Link to="/my-parcels" className={isActive('/my-parcels')}>
                 My Parcels
               </Link>
-              {role === 'agent' && (
-                <Link to="/agent" className={isActive('/agent')}>
-                  Agent Panel
-                </Link>
-              )}
             </>
+          )}
+          {token && role === 'agent' && (
+            <Link to="/agent" className={isActive('/agent')}>
+              Agent Panel
+            </Link>
           )}
         </nav>
 
