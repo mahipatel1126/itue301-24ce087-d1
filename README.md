@@ -84,13 +84,14 @@ itue301-24ce087-d1/
 
 ## Features
 
-- **Customer & Agent Authentication:** Public registration (forced `customer` role, `bcrypt` hashing) and JWT login (`1h` expiry).
+- **Customer & Agent Authentication:** Public registration (forced `customer` role, `bcrypt` hashing), client-side form validation, and JWT login (`1h` expiry).
 - **Protected & Lazy-Loaded Routing:** React Router guards `/book` and `/my-parcels` with `ProtectedRoute`, and lazy-loads `/agent` (`AgentPanel`) via `React.lazy()` + `Suspense`.
-- **Live Charge Estimation:** Controlled booking form derives estimated charges during render: `₹50 + ₹20 × weightKg` (`× 1.5` for `express`, rounded to nearest rupee), verified identically on the backend.
-- **Reusable Presentational `ParcelCard`:** Displays all 6 parcel properties, colour-coded status pill badges, conditional `EXPRESS` tag, and `Cancel` action strictly for `booked` parcels.
+- **Full Booking Workflow (`BookParcelPage`):** Controlled form capturing sender & receiver details, source & destination hubs, destination city, weight, and delivery type, with live derived charge estimation (`₹50 + ₹20 × weightKg`, `× 1.5` for `express`, rounded to nearest rupee) verified identically on the backend.
+- **Reusable Presentational `ParcelCard` & Tracking Progression:** Displays all 6 core parcel properties, booking date, hub details, colour-coded status pill badges, conditional `EXPRESS` tag, 4-stage visual tracking stepper (`booked → in-transit → out-for-delivery → delivered`), and `Cancel` action strictly for `booked` parcels.
+- **Complete Agent Operations Console (`AgentPanel`):** Fetches all parcels (`GET /api/v1/parcels`), displays sender/receiver/source/destination details, enforces strict one-step forward status updates (`PATCH /api/v1/parcels/:id/status`), automatically refreshes state, and allows toggling hub availability (`PATCH /api/v1/hubs/:id`) with immediate cache invalidation.
 - **Client-Side Filtering & State Updates:** Filter `/my-parcels` locally without extra API requests and update cancelled parcels directly in React state.
 - **Middleware Pipeline & Error Mapping:** Global `requestLogger`, `authGuard`, `authorize(...roles)`, `validateParcel` before DB calls, 404 handler, and clean JSON error mapping for Mongoose `ValidationError` (400), duplicate key `11000` (409), and `CastError` (400).
-- **Hub Caching & Event-Driven Notifications:** `GET /api/v1/hubs` cached for 60s (`hubs:all`) with invalidation on `PATCH /api/v1/hubs/:id`; `POST /api/v1/parcels` emits `parcel-booked` to trigger a non-blocking 2-second SMS simulation.
+- **Hub Caching & Event-Driven Notifications:** `GET /api/v1/hubs` cached for 60s (`hubs:all`) with TTL expiration and invalidation on `PATCH /api/v1/hubs/:id`; `POST /api/v1/parcels` emits `parcel-booked` to trigger a non-blocking 2-second SMS simulation.
 
 ---
 
@@ -175,6 +176,7 @@ npm run build
 | `GET` | `/api/v1/hubs` | Public | List all hubs (cached 60s with `node-cache`, `X-Cache` header) |
 | `PATCH` | `/api/v1/hubs/:id` | Agent | Toggle hub `isOperational` flag and invalidate `hubs:all` cache |
 | `POST` | `/api/v1/parcels` | Customer | Book a parcel (validates operational hub, computes charge, emits `parcel-booked`) |
+| `GET` | `/api/v1/parcels` | Agent | List all parcels with sender, receiver, and hub details sorted newest first |
 | `GET` | `/api/v1/parcels/my` | Customer | Fetch logged-in customer's parcels sorted newest first with populated hub info |
 | `PATCH` | `/api/v1/parcels/:id/cancel` | Owner only | Cancel own `booked` parcel (`403` if not owner, `400` if status is not `booked`) |
 | `PATCH` | `/api/v1/parcels/:id/status` | Agent | Advance parcel strictly one step along `booked → in-transit → out-for-delivery → delivered` |
@@ -196,9 +198,9 @@ Measured using `npm run build` (`vite build`) in `frontend/`:
 | Build Configuration | Main JS Bundle (`dist/assets/index-*.js`) | Lazy Chunk (`AgentPanel-*.js`) |
 | :--- | :--- | :--- |
 | **Before `React.lazy()`** | `178.10 kB` (`gzip: 57.37 kB`) | None (bundled in main JS) |
-| **After `React.lazy()` + `Suspense`** | `178.13 kB` (`gzip: 57.64 kB`) | `1.23 kB` (`gzip: 0.50 kB`) |
+| **After `React.lazy()` + `Suspense`** (full `AgentPanel`) | `183.45 kB` (`gzip: 58.91 kB`) | `7.17 kB` (`gzip: 2.48 kB`) |
 
-Splitting `AgentPanel` into its own `1.23 kB` chunk ensures customer pages (`/`, `/book`, `/my-parcels`) never download agent-only code until `/agent` is actually visited.
+Splitting `AgentPanel` into its own `7.17 kB` chunk ensures customer pages (`/`, `/book`, `/my-parcels`) never download agent-only code until `/agent` is actually visited.
 
 ---
 
@@ -220,6 +222,13 @@ Measured against `GET http://127.0.0.1:5000/api/v1/hubs` (invalidating the cache
 ## Scaling Analysis
 
 If SwiftParcel runs **3 backend instances behind a load balancer**, each instance keeps its own separate in-memory `node-cache`, so updating a hub on Instance A (`cache.del('hubs:all')`) leaves stale hub data cached on Instances B and C until their 60-second TTL expires. Similarly, an in-process `EventEmitter` only notifies listeners inside the same Node.js process, so if an instance restarts or another worker handles notifications, events are lost or uncoordinated. To preserve **stateless service design**, replace `node-cache` with a shared distributed cache such as **Redis** so all 3 instances read and invalidate the same `hubs:all` key, and replace the local `EventEmitter` with a distributed message broker such as **RabbitMQ** (or Redis Streams/Kafka) so booking events are reliably queued and processed across instances.
+
+---
+
+## Demo Login Credentials (Pre-Seeded for Testing)
+
+- **Customer:** `demo@swiftparcel.in` / `Password@123`
+- **Delivery Agent:** `agent@swiftparcel.in` / `Password@123`
 
 ---
 
